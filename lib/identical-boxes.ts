@@ -106,10 +106,17 @@ export interface MintedLabelRef {
 }
 
 /**
- * The product-level key the bot stores as `box_inventory.box_sku`: the first
- * 13 digits of the supplier barcode (the GS1 item prefix), so the N minted
- * rows still group under the product for per-SKU queries. A provisional
- * `MANUAL-…` id has no digits and yields ''.
+ * The product-level key sent as each row's `sku`: the first 13 digits of the
+ * supplier barcode (the GS1 item prefix), so the N minted rows still group
+ * under the product for per-SKU queries. A provisional `MANUAL-…` id has no
+ * digits and yields ''.
+ *
+ * The bot stores it as `box_inventory.box_sku` only while the
+ * `box_sku_item_code` switch (scanner_flags, read by the bot) is off. On, the
+ * bot stores the item code of the pallet item the carton is booked under
+ * (`pallet_items.item_code`, NULL when none: client QA 29/11) and this `sku`
+ * only feeds its GTIN cross-check (`carton_gtin`). Do not change what is sent
+ * here to fix box_sku: that check reads it.
  */
 export function sourceSku(barcode: string): string {
   // A provisional id (`MANUAL-…`, `NOBC-…`) is not a barcode at all.

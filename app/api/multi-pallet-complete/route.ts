@@ -726,7 +726,9 @@ export async function POST(request: NextRequest) {
         // its identity; bot looks up the parent Pallet Item via name match.
         scanned_boxes: scanned_boxes.map((b) => ({
           barcode: b.barcode,
-          sku: b.sku, // legacy field; stored as Box SKU column for dedup queries
+          // Barcode-derived; the bot's GTIN cross-check reads it. Stored as
+          // box_sku only with box_sku_item_code off (on: the pallet item's code).
+          sku: b.sku,
           name_key: mergeMap.get(groupKeyForBox(b)) ?? groupKeyForBox(b),
           weight: b.weight,
           expiry: b.expiry,
@@ -802,7 +804,8 @@ export async function POST(request: NextRequest) {
         calculated_total_weight: calcWeight,
         scanned_boxes: scanned_boxes.map((b) => ({
           barcode: b.barcode,
-          sku: b.sku, // legacy field — Box SKU column for dedup
+          // As in the mix branch: box_sku only with box_sku_item_code off.
+          sku: b.sku,
           name_key: mergeMap.get(groupKeyForBox(b)) ?? groupKeyForBox(b),
           weight: b.weight,
           expiry: b.expiry,
