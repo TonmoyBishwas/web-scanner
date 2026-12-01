@@ -80,6 +80,13 @@ interface SmartScannerProps {
    * confirm it), so the hold confirms the read without claiming the outcome.
    */
   holdClaim?: 'saved' | 'captured';
+  /**
+   * Cartons the page's header counts right now. When given, "Box N saved"
+   * shows this carton's place on the list (listCount + 1 at the save), so it
+   * matches the header: the instance's own count leaves out photos, copies
+   * and New carton rows (IN264217183 P2: header 19, hold "Box 13", 01/12).
+   */
+  listCount?: number;
   className?: string;
   /**
    * Target-frame style. 'square' = legacy centered 240×240 box.
@@ -555,6 +562,7 @@ export function SmartScanner({
   onDuplicateFlash,
   isDuplicateBarcode,
   holdClaim = 'saved',
+  listCount,
   className,
   frame = 'square',
   paused = false,
@@ -625,7 +633,13 @@ export function SmartScanner({
   // per pallet, so it reads as "box N on this pallet"; /scan and /issue mount
   // once, so it counts the session. Only ever used as a label.
   const savedCountRef = useRef(0);
-  const [savedCount, setSavedCount] = useState(0);
+  // The number the hold shows, frozen at the save: the page adds the carton
+  // during the hold, and listCount + 1 read then would be one too many.
+  const [savedNumber, setSavedNumber] = useState(0);
+  const listCountRef = useRef(listCount);
+  useEffect(() => {
+    listCountRef.current = listCount;
+  }, [listCount]);
   // Read by triggerRedFlash to decide whether a rejection lands inside the hold
   // it needs to correct, or is a standalone one (a rejected manual capture).
   const inCooldownRef = useRef(false);
@@ -986,7 +1000,6 @@ export function SmartScanner({
       setScanOutcome('duplicate');
       if (holdClaimRef.current === 'saved') {
         savedCountRef.current = Math.max(0, savedCountRef.current - 1);
-        setSavedCount(savedCountRef.current);
       }
     }
     setIsDuplicate(true);
@@ -1358,7 +1371,7 @@ export function SmartScanner({
       if (isDup) setRejectKind('duplicate');
       if (!isDup && holdClaimRef.current === 'saved') {
         savedCountRef.current += 1;
-        setSavedCount(savedCountRef.current);
+        setSavedNumber(listCountRef.current != null ? listCountRef.current + 1 : savedCountRef.current);
       }
 
       // Set cooldown state
@@ -1936,7 +1949,7 @@ export function SmartScanner({
                       />
                       <span className="px-4 py-1.5 rounded-full bg-ok text-canvas text-base font-black tracking-[.3px] uppercase shadow-lg">
                         {holdClaim === 'saved'
-                          ? tr('scanner.boxSaved', { n: savedCount })
+                          ? tr('scanner.boxSaved', { n: savedNumber })
                           : tr('scanner.boxCaptured')}
                       </span>
                     </>

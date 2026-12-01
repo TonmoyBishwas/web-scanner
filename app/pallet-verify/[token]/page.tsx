@@ -6374,6 +6374,7 @@ export default function PalletVerifyPage({
               onBarcodeDetected={handleLooseBarcodeDetected}
               onManualCapture={handleLooseManualCapture}
               onDuplicateFlash={(fn) => { looseDupFlashRef.current = fn; }}
+              listCount={scanned}
               isDuplicateBarcode={(b) => hasCartonCode(looseProcessedRef.current, b)}
               scannedBarcodes={new Map()}
               ocrResults={new Map()}
@@ -6959,6 +6960,8 @@ export default function PalletVerifyPage({
             onBarcodeDetected={handleBarcodeDetected}
             onManualCapture={handleManualCapture}
             onDuplicateFlash={(fn) => { dupFlashRef.current = fn; }}
+            // "Box N saved" = the header's count after this carton (Fix A, 01/12).
+            listCount={committed}
             // Answers "already got this one?" the instant the barcode is
             // confirmed, so the scanner paints its blue "already counted"
             // rather than green for the ~400ms before handleBarcodeDetected
