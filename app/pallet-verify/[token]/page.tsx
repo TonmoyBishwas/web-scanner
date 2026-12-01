@@ -79,6 +79,7 @@ import { LanguageContext, useLangDir, t } from '@/lib/i18n';
 import type { Language, MultiPalletSession, MultiPalletBoxScan, ParsedBarcode } from '@/types';
 import { groupKeyForBox, groupBoxesByName } from '@/lib/group-key';
 import { cartonOwnCodes, invoiceNameConflict, matchInvoiceItem, rowCartonCodes, type InvoiceMatchOptions } from '@/lib/invoice-match';
+import { singleLineAbsorb } from '@/lib/single-line-absorb';
 import { labelPrintsWeight, uniformAfterEditAllowed, uniformCandidate, uniformListSettled } from '@/lib/uniform-candidate';
 import { typedNearMatch } from '@/lib/typed-near-match';
 import { endOcrOutage, newOcrOutageLatch, takeOcrOutageNotice } from '@/lib/ocr-network-notice';
@@ -238,6 +239,10 @@ interface BoxScan extends MultiPalletBoxScan {
   // Its invoice line then follows the name he chose, never the carton's code
   // (ownCodes) — the server books by name, and a label must say the same.
   named_by_worker?: boolean;
+  // single_line_absorb (01/12): its label name matched no line of a one-line
+  // meat note, so it was put on that line and held for review
+  // (lib/single-line-absorb.ts). Never a reference for the line's code.
+  line_absorbed?: boolean;
   // Its sticker photo is still uploading (archiveStickerPhoto). Never cached.
   photo_pending?: boolean;
 }
@@ -590,6 +595,27 @@ export default function PalletVerifyPage({
         ...rowCartonCodes(looseBoxesRef.current),
       ],
     };
+  }
+  /**
+   * single_line_absorb (01/12): the decision for one carton whose name
+   * matched no line (lib/single-line-absorb.ts). The line's codes come
+   * from the cartons on both open lists that are on the line by name —
+   * never one absorbed itself, nor this carton. Null when the rule
+   * does not apply (not one line, a non-meat note).
+   */
+  function singleLineAbsorbFor(lookupKey: string, manual: boolean, printedDigits: string | null | undefined, name: string) {
+    const lines = invoiceItemsRef.current;
+    const onLine = [...scannedBoxesRef.current, ...looseBoxesRef.current].filter((b) => b.barcode !== lookupKey
+      && !b.line_absorbed && !isProvisional(b.barcode)
+      && matchInvoiceItem(b.item_name_hebrew || '', b.item_name || '', lines) !== null);
+    return singleLineAbsorb({
+      lines,
+      category: sessionRef.current?.category,
+      decoded: manual ? null : lookupKey,
+      printedDigits,
+      name,
+      lineCodes: rowCartonCodes(onLine),
+    });
   }
   // The supplier's own shipping-pallet number, when its label was scanned on
   // this pallet. Pallet identity — never a carton (MEV-10).
@@ -2459,6 +2485,22 @@ export default function PalletVerifyPage({
               invoiceItemsRef.current, codesRead, matchOpts,
             )
           : null;
+        // single_line_absorb (01/12, IN264215915): on a one-line meat note, a
+        // carton whose name matches no line goes to that line, held for
+        // review — unless it is a really different product, which keeps its
+        // name and is held too (lib/single-line-absorb.ts). Out here like
+        // `nameConflict` (the trace must not double). Off: null.
+        const absorb = sessionRef.current?.features?.single_line_absorb && data?.success && data.ocr_data
+          && !matchInvoiceItem(data.ocr_data.product_name_hebrew || '', data.ocr_data.product_name_english || '', invoiceItemsRef.current, codesRead, matchOpts)
+          ? singleLineAbsorbFor(lookupKey, manual, data.ocr_data.barcode_digits, data.ocr_data.product_name_hebrew || data.ocr_data.product_name_english || '')
+          : null;
+        if (absorb) {
+          trace('ui', 'single_line_absorb', {
+            barcode: lookupKey, verdict: absorb.verdict, reason: absorb.verdict === 'absorb' ? absorb.reason : undefined,
+            ocr_name: data.ocr_data.product_name_hebrew || data.ocr_data.product_name_english || '',
+            digits: digitsOnly(data.ocr_data.barcode_digits), weight: data.ocr_data.weight_kg,
+          });
+        }
         // A failed read keeps what the barcode and the invoice already say
         // (lib/failed-read.ts) — out here for the same reason as `reading`.
         const failPatch = data?.success && data.ocr_data ? null : failedReadPatch(lookupKey, scannedBoxesRef.current, 'pallet');
@@ -2502,7 +2544,9 @@ export default function PalletVerifyPage({
           // Snap the OCR'd name to the closest invoice item so drift
           // ("כדורי עוף" vs "כדורי עוף-ת. הזנה") groups as one canonical
           // item. No confident match (e.g. loose/unlisted box) → keep raw.
-          const match = matchInvoiceItem(rawHe, rawEn, invoiceItemsRef.current, codesRead, matchOpts);
+          // single_line_absorb: a no-match carton takes the one line's names.
+          const match = matchInvoiceItem(rawHe, rawEn, invoiceItemsRef.current, codesRead, matchOpts)
+            ?? (absorb?.verdict === 'absorb' ? absorb.line : null);
 
           // Manual capture: there was no decoded barcode, so resolve this box's
           // dedupe identity from the OCR'd printed digit string.
@@ -2591,6 +2635,8 @@ export default function PalletVerifyPage({
           }
           // The label prints another number than the camera-booked serial.
           if (serialCheck === 'other') needsReview = true;
+          // single_line_absorb: absorbed or foreign, the worker looks at it.
+          if (absorb) needsReview = true;
 
           const updated = prev.map((b, i) => {
             if (i !== idx) return b;
@@ -2629,6 +2675,8 @@ export default function PalletVerifyPage({
                     },
                   }
                 : undefined,
+              // A re-read that is no longer absorbed loses the mark.
+              ...(absorb?.verdict === 'absorb' ? { line_absorbed: true } : b.line_absorbed ? { line_absorbed: undefined } : {}),
             };
           });
           const checked = flagSuspectWeights(updated, { [resolvedBarcode]: [rawHe, rawEn] }, weightCheckOpts(sessionRef.current));

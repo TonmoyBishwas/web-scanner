@@ -440,6 +440,10 @@ export interface MultiPalletSession {
     /** New carton's expiry opens on the item's cartons' expiry on the list
      *  (lib/creator-expiry.ts). Never the weight. Present only when on. */
     creator_expiry_prefill?: boolean;
+    /** On a one-line meat note, a carton whose label name matches no line
+     *  goes to that line, held for review, unless it is a really different
+     *  product (lib/single-line-absorb.ts). Present only when on. */
+    single_line_absorb?: boolean;
   };
   receipt_id?: string;
   completed_pallets: Array<{

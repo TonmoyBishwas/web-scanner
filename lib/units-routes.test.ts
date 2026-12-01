@@ -243,6 +243,20 @@ describe('GET /api/multi-pallet-session features.copy_note_weight_check (15/11)'
   });
 });
 
+describe('GET /api/multi-pallet-session features.single_line_absorb (01/12)', () => {
+  const get = async (token: string) => (await sessionRoute.GET(req(`/api/multi-pallet-session?token=${token}`))).json();
+
+  it('no flag row: absent, the features exactly as before', async () => {
+    expect((await get('tokT')).features).toEqual({ units_mode: true });
+  });
+
+  it('a row on for the chat: present and true; another chat: absent', async () => {
+    db.scanner_flags.push({ flag: 'single_line_absorb', enabled_all: false, chat_ids: ['999000000001'] });
+    expect((await get('tokT')).features).toEqual({ units_mode: true, single_line_absorb: true });
+    expect((await get('tokR')).features).toEqual({ units_mode: false });
+  });
+});
+
 describe('POST /api/carton-labels — a units save', () => {
   const units = {
     token: 'tokT', origin: 'new_carton', pallet_number: 0, item_code: 'KK117', item_name_hebrew: 'מנה',

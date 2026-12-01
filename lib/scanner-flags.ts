@@ -430,6 +430,23 @@ export async function creatorExpiryPrefillOn(chatId: string | number | null | un
 }
 
 /**
+ * On a one-line meat note, a carton whose label name matches no line goes to
+ * that line, held for review, unless it is a really different product
+ * (01/12, IN264215915; lib/single-line-absorb.ts). No new text. A missing
+ * row is OFF; such a carton then opens an item of its own as today.
+ */
+export const singleLineAbsorbRow = flagRow('single_line_absorb');
+
+/** single_line_absorb for this chat; off when the flag cannot be read, never a throw. */
+export async function singleLineAbsorbOn(chatId: string | number | null | undefined): Promise<boolean> {
+  try {
+    return flagEnabledFor(await singleLineAbsorbRow(), chatId);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * A DEFAULT-ON switch for this chat (lib/label-switches.ts): no row, an
  * unreadable row or a failed read is ON — today's behaviour — so a switch
  * that hides something can never hide it because the flag could not be read.
