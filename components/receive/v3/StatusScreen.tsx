@@ -10,9 +10,13 @@
  * `useStatusFlow` owns the timings: each step at least 600 ms, 400 ms between
  * steps, the status endpoint polled every 3 s from step 2, a timeout 120 s
  * after step 2 started, and the final state 600 ms after step 3 starts.
+ * The timeout is declared only after one more read, and while it is on
+ * screen every return to the page reads again: a receipt found then shows
+ * the success state (lib/receive-v3-recheck.ts, 02/12).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { V3, type V3Erp, type V3Outcome, type V3StatusResponse } from '@/lib/receive-v3';
+import { lastStatusCheck, recheckAfterTimeout, watchReturns } from '@/lib/receive-v3-recheck';
 import { EO, I, P, font } from './tokens';
 import type { Tr } from './texts';
 import css from './v3.module.css';
@@ -122,15 +126,13 @@ export function useStatusFlow({
           res = null;
         }
         if (!alive.current) return;
-        if (res && res.outcome !== 'pending') {
-          if (resumed) showFinal(res.outcome, res, false);
-          else endStep2(res.outcome, res);
-          return;
-        }
+        const end = (o: FinalOutcome, r: V3StatusResponse | null) => (resumed ? showFinal(o, r, false) : endStep2(o, r));
+        if (res && res.outcome !== 'pending') return end(res.outcome, res);
         if (Date.now() - step2At.current >= V3.PRIORITY_TIMEOUT_MS) {
-          if (resumed) showFinal('timeout', null, false);
-          else endStep2('timeout', null);
-          return;
+          // The read above may predate a hidden (frozen) page: ask once more before the timeout.
+          const last = await lastStatusCheck(fetchRef.current);
+          if (!alive.current) return;
+          return end(last.outcome, last.res);
         }
         later(V3.STATUS_POLL_MS, () => void tick());
       };
@@ -204,8 +206,10 @@ export function useStatusFlow({
           return;
         }
         if (Date.now() - step2At.current >= V3.PRIORITY_TIMEOUT_MS) {
+          const last = await lastStatusCheck(fetchRef.current);
+          if (!alive.current) return;
           setStillUpTo(2);
-          showFinal('timeout', null, true);
+          showFinal(last.outcome, last.res, true);
           return;
         }
         later(V3.STATUS_POLL_MS, () => pollFrom(true));
@@ -214,6 +218,28 @@ export function useStatusFlow({
      
     [erp, pollFrom, showFinal],
   );
+
+  // The timeout on screen: each return to the page reads the status again; a receipt → success.
+  const timeoutShown = erp !== 'none' && sx.final && outcome === 'timeout';
+  useEffect(() => {
+    if (!timeoutShown) return;
+    let off = false;
+    let busy = false;
+    const stop = watchReturns(document, window, () => {
+      if (busy) return;
+      busy = true;
+      void recheckAfterTimeout(fetchRef.current).then((hit) => {
+        busy = false;
+        if (off || !alive.current || !hit) return;
+        setStillUpTo((s) => Math.min(s, 1));
+        showFinal(hit.outcome, hit.res, false);
+      });
+    });
+    return () => {
+      off = true;
+      stop();
+    };
+  }, [timeoutShown, showFinal]);
 
   return { sx, outcome, docno, officeLines, stillUpTo, start, saved, resume };
 }
